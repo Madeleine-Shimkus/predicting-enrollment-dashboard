@@ -9,7 +9,7 @@ factors move it.
 2. Where BC ranks in a given year
 3. Within-school model: what moves a school's yield from one year to the next
 4. Across-school model: what kind of school has high yield
-5. Prediction for BC's next fall from the train/test-split model, with sliders
+5. Prediction for BC's next fall from the ExtraTrees model, with sliders
 6. How accurate that model is on colleges it never saw
 7. Class planner: offers needed and admit rate for a target class size and expected yield
 
@@ -17,10 +17,12 @@ factors move it.
 - Chapters 3-4: `Capstone_Yield_Model.ipynb` (school + year fixed effects, and across-school
   with traits). Files: `data/yield_model_data.csv`, `data/yield_within_effects.csv`,
   `data/yield_across_effects.csv`.
-- Chapters 5-7: `Yield_TTS.ipynb`, in `tts_model.py`. Schools are split 80/20 (BC always held
-  out, seed 42). Ridge + gradient boosting, averaged, on last year's values of 8 variables plus
-  year. File: `data/yield_data.csv` (only the columns the model needs). To update, replace it
-  with a new `yield_data.csv` from the notebook; the full file works too.
+- Factor strength, BC forecast, sliders and the accuracy check: `everytrees.py`, in
+  `extratrees_model.py`. ExtraTrees on last year's values of 8 variables plus year, checked with
+  school-grouped 5-fold cross-validation (every college, BC included, is predicted by a model that
+  never saw it). Factor strength is permutation importance on the held-out colleges. The forecast
+  and sliders use the same settings fit on all colleges. File: `data/yield_data.csv`. To update,
+  replace it with a new `yield_data.csv`.
 
 ## Data files
 
