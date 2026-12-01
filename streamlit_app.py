@@ -16,7 +16,7 @@ st.set_page_config(page_title="Who Says Yes to BC?", page_icon=":eagle:", layout
 # ---------------------------------------------------------------- look and feel
 MAROON, GOLD, INK, MUTED, TEAL = "#8A100B", "#C59B2E", "#1A1A1A", "#B5B5B5", "#3E6A8A"
 POS, NEG = "#3E6A8A", "#B23A2E"
-PEER_PALETTE = ["#3E6A8A", "#D08C2E", "#5B8C5A", "#7A5C99", "#8C8C8C", "#C2668A", "#2E9AA0"]
+PEER_PALETTE = ["#3E6A8A", "#D08C2E", "#5B8C5A", "#7A5C99", "#C2668A", "#2E9AA0", "#B07A3E"]
 
 st.markdown(
     """
@@ -85,7 +85,7 @@ def stat(col, value, label):
 
 
 
-DARK_PEER, LIGHT = "#555555", "#D0D0D0"
+OTHER, LIGHT = "#9A9A9A", "#D0D0D0"
 
 
 def sig_word(p):
@@ -134,10 +134,9 @@ bc_last = float(bc.loc[bc["fall"] == last_year, "target"].iloc[0])
 bc_first = float(bc.loc[bc["fall"] == first_year, "target"].iloc[0])
 latest = data[data["fall"] == last_year].sort_values("target", ascending=False).reset_index(drop=True)
 bc_rank = int(latest.index[latest["UNITID"] == Y.BC_ID][0]) + 1
-peer_med = data[data["UNITID"].isin(Y.PEER_IDS)].groupby("fall")["target"].median()
 all_med = data[data["UNITID"] != Y.BC_ID].groupby("fall")["target"].median()
 big_sample = n_schools > 15
-field = f"{n_schools - 1} other selective private colleges" if big_sample else "its 14 peer schools"
+field = f"{n_schools - 1} other selective private colleges"
 
 # ---------------------------------------------------------------- opening
 st.markdown(
@@ -159,45 +158,111 @@ stat(c2, f"{bc_last - bc_first:+.0f} pts", f"Change since {first_year}")
 stat(c3, f"#{bc_rank} of {len(latest)}", f"BC's rank in fall {last_year}")
 stat(c4, f"{bc_forecast:.0f}%", f"Expected yield, fall {next_year}")
 
-# ---------------------------------------------------------------- 1. over time
-gap_now = bc_last - peer_med.loc[last_year]
-chapter(1, "time", f"BC's yield {'rose' if bc_last > bc_first else 'slipped'} from {bc_first:.0f}% to {bc_last:.0f}%",
+
+# ---------------------------------------------------------------- 1. applications over time
+adm_all = F.admissions().rename(columns={"unitid": "UNITID", "year": "fall"})
+adm_all = adm_all.merge(data[["UNITID", "school"]].drop_duplicates("UNITID"), on="UNITID", how="inner")
+bc_f = adm_all[adm_all["UNITID"] == Y.BC_ID].sort_values("fall")
+a0, a1 = bc_f.iloc[0], bc_f.iloc[-1]
+y0, y1 = int(a0["fall"]), int(a1["fall"])
+lo_c, hi_c = bc_f["number_enrolled"].min(), bc_f["number_enrolled"].max()
+chapter(1, "apps", "More students apply to BC, and it needs fewer offers to fill a class",
+        f"Applications to BC went from {a0['number_applied']:,.0f} in fall {y0} to {a1['number_applied']:,.0f} in fall "
+        f"{y1}. The entering class barely moved, staying between {lo_c:,.0f} and {hi_c:,.0f} students, while offers "
+        f"fell from {a0['number_admitted']:,.0f} to {a1['number_admitted']:,.0f}. That is yield at work: more of the "
+        "students BC admits now say yes.")
+view = st.radio("Show", ["BC's applicants, admits and enrollees", "Growth in applications vs. other colleges"],
+                horizontal=True, label_visibility="collapsed")
+if view.startswith("BC"):
+    fig = go.Figure()
+    for col, name, color, w, ys in [("number_applied", "Applied", INK, 3, 0), ("number_admitted", "Admitted", GOLD, 3, 20),
+                                    ("number_enrolled", "Enrolled", MAROON, 4, -4)]:
+        fig.add_scatter(x=bc_f["fall"], y=bc_f[col], mode="lines", name=name, line=dict(color=color, width=w),
+                        hovertemplate=name + " in fall %{x}: %{y:,.0f}<extra></extra>")
+        fig.add_annotation(x=y1, y=float(a1[col]), text=f"<b>{name}</b><br>{a1[col]:,.0f}", showarrow=False,
+                           xanchor="left", xshift=10, yshift=ys, align="left", font=dict(color=color, size=13))
+    notes = {2013: "New essay<br>requirement", 2020: "COVID", 2021: "Test-optional"}
+    for yr_, txt in notes.items():
+        if yr_ in set(bc_f["fall"]):
+            v = float(bc_f.loc[bc_f["fall"] == yr_, "number_applied"].iloc[0])
+            fig.add_annotation(x=yr_, y=v, text=txt, showarrow=True, arrowhead=0, ax=0, ay=-50 if yr_ == 2021 else 45,
+                               font=dict(size=12, color="#666"), arrowcolor="#999")
+    fig.update_xaxes(range=[y0 - 0.5, y1 + 2.6], tickvals=list(range(y0 + 1, y1 + 1, 2)))
+    fig.update_yaxes(title="Students", tickformat=",", range=[-1500, bc_f["number_applied"].max() * 1.15])
+    st.plotly_chart(style(fig, 440, legend=False), width="stretch", config={"displayModeBar": False})
+    takeaway(f"In fall {y0} BC admitted {a0['number_admitted'] / a0['number_applied']:.0%} of applicants and "
+             f"{a0['number_enrolled'] / a0['number_admitted']:.0%} of admits enrolled. By fall {y1} it admitted "
+             f"{a1['number_admitted'] / a1['number_applied']:.0%}, and {a1['number_enrolled'] / a1['number_admitted']:.0%} "
+             "of admits said yes.")
+else:
+    base = adm_all[adm_all["fall"] == y0].set_index("UNITID")["number_applied"]
+    g = adm_all.assign(growth=adm_all["number_applied"] / adm_all["UNITID"].map(base) * 100 - 100).dropna(subset=["growth"])
+    med = g[g["UNITID"] != Y.BC_ID].groupby("fall")["growth"].median()
+    bcg = g[g["UNITID"] == Y.BC_ID].sort_values("fall")
+    left, right = st.columns([3, 1])
+    with right:
+        gpicks = st.multiselect("Add a college", sorted(g.loc[g["UNITID"] != Y.BC_ID, "school"].unique()), default=[],
+                                placeholder="Pick any college", key="apps_pick")
+    with left:
+        fig = go.Figure()
+        for i, school in enumerate(gpicks):
+            part = g[g["school"] == school].sort_values("fall")
+            fig.add_scatter(x=part["fall"], y=part["growth"], mode="lines", name=school,
+                            line=dict(color=PEER_PALETTE[i % len(PEER_PALETTE)], width=2),
+                            hovertemplate=school + ", fall %{x}: %{y:+.0f}%<extra></extra>")
+            fig.add_annotation(x=part["fall"].iloc[-1], y=part["growth"].iloc[-1], text=school, showarrow=False,
+                               xanchor="left", xshift=8, font=dict(size=12, color=PEER_PALETTE[i % len(PEER_PALETTE)]))
+        fig.add_scatter(x=med.index, y=med.values, mode="lines", line=dict(color=INK, width=2, dash="dash"),
+                        hovertemplate="Typical college, fall %{x}: %{y:+.0f}%<extra></extra>")
+        fig.add_scatter(x=bcg["fall"], y=bcg["growth"], mode="lines", line=dict(color=MAROON, width=4),
+                        hovertemplate="Boston College, fall %{x}: %{y:+.0f}%<extra></extra>")
+        fig.add_annotation(x=y1, y=float(med.iloc[-1]), text="Typical college", showarrow=False, xanchor="left",
+                           xshift=8, font=dict(size=13, color=INK))
+        fig.add_annotation(x=y1, y=float(bcg["growth"].iloc[-1]), text="<b>Boston College</b>", showarrow=False,
+                           xanchor="left", xshift=8, font=dict(size=13, color=MAROON))
+        fig.add_hline(y=0, line=dict(color="#999", width=1))
+        fig.update_xaxes(range=[y0 - 0.5, y1 + 4.5], tickvals=list(range(y0 + 1, y1 + 1, 2)))
+        fig.update_yaxes(title=f"Change in applications since fall {y0}", ticksuffix="%")
+        st.plotly_chart(style(fig, 440, legend=False), width="stretch", config={"displayModeBar": False})
+    bgr, mgr = bcg["growth"].iloc[-1], med.iloc[-1]
+    takeaway(f"Since fall {y0}, applications to BC grew {bgr:.0f}%, while the typical college in this group grew "
+             f"{mgr:.0f}%. BC's pool was already large, and its fall {y0 + 8} essay requirement cut applications for a "
+             "few years. Yield still rose, so a bigger pool is not the whole story.")
+
+# ---------------------------------------------------------------- 2. over time
+gap_now = bc_last - all_med.loc[last_year]
+chapter(2, "time", f"BC's yield {'rose' if bc_last > bc_first else 'slipped'} from {bc_first:.0f}% to {bc_last:.0f}%",
         "Each line is the share of admitted students who enrolled that fall. Add any school to compare.")
 names = sorted(data.loc[data["UNITID"] != Y.BC_ID, "school"].unique().tolist())
 left, right = st.columns([3, 1])
 with right:
-    default = [n for n in ["Notre Dame", "Georgetown"] if n in names]
-    picks = st.multiselect("Compare BC with", names, default=default)
-    show_peer = st.toggle("14-peer median", value=True)
-    show_all = st.toggle("All-school median", value=big_sample)
+    picks = st.multiselect("Compare BC with", names, default=[], placeholder="Pick any college")
+    show_all = st.toggle("Typical college (median)", value=True)
 with left:
     fig = go.Figure()
     for i, school in enumerate(picks):
         part = data[data["school"] == school]
         fig.add_scatter(x=part["fall"], y=part["target"], name=school, mode="lines",
                         line=dict(color=PEER_PALETTE[i % len(PEER_PALETTE)], width=2), opacity=0.8)
-    if show_peer:
-        fig.add_scatter(x=peer_med.index, y=peer_med.values, name="14-peer median",
-                        line=dict(color=INK, width=2.5, dash="dash"))
     if show_all:
-        fig.add_scatter(x=all_med.index, y=all_med.values, name=f"All {n_schools - 1} other schools (median)",
-                        line=dict(color=DARK_PEER, width=2, dash="dot"))
+        fig.add_scatter(x=all_med.index, y=all_med.values, name=f"Typical college (median of {n_schools - 1})",
+                        line=dict(color=INK, width=2, dash="dash"))
     fig.add_scatter(x=bc["fall"], y=bc["target"], name="Boston College", mode="lines+markers",
                     line=dict(color=MAROON, width=4), marker=dict(size=7))
     fig.update_yaxes(title="Yield (share of admits who enroll)", ticksuffix="%")
     fig.update_layout(hovermode="x unified")
     st.plotly_chart(style(fig, 450), width="stretch", config={"displayModeBar": False})
 takeaway(f"In fall {last_year} BC's yield was {abs(gap_now):.0f} points {'above' if gap_now >= 0 else 'below'} "
-         f"the typical peer. Yield mostly reflects how strongly students already prefer a school, so it moves "
+         f"the typical college. Yield mostly reflects how strongly students already prefer a school, so it moves "
          f"slowly from year to year.")
 
-# ---------------------------------------------------------------- 2. ranking
-chapter(2, "rank", f"Where BC lands among {len(latest)} schools",
+# ---------------------------------------------------------------- 3. ranking
+chapter(3, "rank", f"Where BC lands among {len(latest)} schools",
         "Every school's yield for one entering class, highest to lowest. Drag the slider to change the year.")
 yr = st.select_slider("Entering class (fall)", options=sorted(data["fall"].unique()), value=last_year)
 one = data[data["fall"] == yr].sort_values("target", ascending=False).reset_index(drop=True)
 one["rank"] = one.index + 1
-colors = [MAROON if u == Y.BC_ID else (DARK_PEER if u in Y.PEER_IDS else LIGHT) for u in one["UNITID"]]
+colors = [MAROON if u == Y.BC_ID else LIGHT for u in one["UNITID"]]
 fig = go.Figure(go.Bar(x=one["rank"], y=one["target"], marker_color=colors, marker_line_width=0,
                        customdata=one[["school"]], hovertemplate="#%{x} %{customdata[0]}: %{y:.1f}%<extra></extra>"))
 r = one.loc[one["UNITID"] == Y.BC_ID].iloc[0]
@@ -208,11 +273,10 @@ fig.update_yaxes(title="Yield", ticksuffix="%")
 if len(one) <= 20:
     fig.update_xaxes(tickvals=one["rank"], ticktext=one["school"], tickangle=-45, title=None)
 st.plotly_chart(style(fig, 420, legend=False), width="stretch", config={"displayModeBar": False})
-st.markdown('<div class="source">Maroon = Boston College · dark gray = the 14 original peers'
-            + (" · light gray = other selective private colleges" if big_sample else "") + "</div>",
+st.markdown('<div class="source">Maroon = Boston College · gray = the other selective private colleges</div>',
             unsafe_allow_html=True)
 
-# ---------------------------------------------------------------- 3. which factors matter
+# ---------------------------------------------------------------- 4. which factors matter
 imp = TT["importance"]
 SHORT = {"6-yr grad rate": "graduation rate", "Avg faculty salary": "faculty salary", "Net price (all)": "cost after aid",
          "Net price $0-30k": "cost for low-income families", "Federal loan share": "share of students with loans",
@@ -224,10 +288,9 @@ yrs = traw[traw["fall"] >= T.MIN_YEAR - 1]
 avg_f = yrs.groupby("UNITID")[tfeats].mean()
 avg_y = tdata.groupby(["UNITID", "school"])["y"].mean().reset_index().set_index("UNITID")
 cmp = avg_y.join(avg_f).reset_index()
-cmp["group"] = np.where(cmp["UNITID"] == Y.BC_ID, "Boston College",
-                        np.where(cmp["UNITID"].isin(Y.PEER_IDS), "Original peer", "Other selective private"))
+cmp["group"] = np.where(cmp["UNITID"] == Y.BC_ID, "Boston College", "Other selective private")
 top_r = cmp[top_f].corr(cmp["y"])
-chapter(3, "factors", f"Colleges with a {'higher' if top_r > 0 else 'lower'} {SHORT[top_f]} keep more of the "
+chapter(4, "factors", f"Colleges with a {'higher' if top_r > 0 else 'lower'} {SHORT[top_f]} keep more of the "
         "students they admit",
         "Of the factors we looked at, these do the most to set one college's yield apart from another's. "
         "Pick one to see how all the colleges compare.")
@@ -239,7 +302,7 @@ with left:
     i = strength.iloc[::-1]
     lab = label[::-1]
     fig = go.Figure(go.Bar(x=i.values, y=[SHORT[v].capitalize() for v in i.index], orientation="h",
-                           marker_line_width=0, marker_color=[MAROON if l == "Strong" else (DARK_PEER if l == "Some" else LIGHT)
+                           marker_line_width=0, marker_color=[MAROON if l == "Strong" else (OTHER if l == "Some" else LIGHT)
                                                               for l in lab],
                            text=list(lab), textposition="outside", cliponaxis=False, hoverinfo="skip"))
     fig.update_xaxes(visible=False, range=[0, i.max() * 1.35])
@@ -251,8 +314,7 @@ with right:
     share = pick in T.SHARES
     d["x"] = d[pick] * 100 if share else d[pick]
     fig = go.Figure()
-    for grp, color, size in [("Other selective private", LIGHT, 9), ("Original peer", DARK_PEER, 10),
-                             ("Boston College", MAROON, 15)]:
+    for grp, color, size in [("Other selective private", OTHER, 9), ("Boston College", MAROON, 15)]:
         part = d[d["group"] == grp]
         fig.add_scatter(x=part["x"], y=part["y"], mode="markers+text" if grp == "Boston College" else "markers",
                         text=part["school"] if grp == "Boston College" else None, textposition="top center",
@@ -280,13 +342,102 @@ direction = "higher" if r > 0 else "lower"
 takeaway(f"Colleges with a higher {SHORT[pick]} tend to have <b>{direction}</b> yield"
          + (" (a clear pattern)." if abs(r) >= 0.4 else " (a loose pattern)." if abs(r) >= 0.2 else ", but only barely.")
          + bc_txt + " Each dot is one college, averaged over fall 2010 to 2023.")
-st.markdown('<div class="source">Maroon = Boston College · dark gray = the 14 original peers · light gray = other '
-            'selective private colleges</div>', unsafe_allow_html=True)
+st.markdown('<div class="source">Maroon = Boston College · gray = the other selective private colleges</div>',
+            unsafe_allow_html=True)
 
-# ---------------------------------------------------------------- 4. year to year
+
+# ---------------------------------------------------------------- 5. discount and yield
+@st.cache_data
+def discount_table(data_version):
+    sc = pd.read_csv(F.SCORECARD_FILE, low_memory=False)
+    sc["fall"] = sc["year"].str[:4].astype(int)
+    sc["discount"] = (1 - pd.to_numeric(sc["NPT4_PRIV"], errors="coerce") / pd.to_numeric(sc["COSTT4_A"], errors="coerce")) * 100
+    sc["admit"] = pd.to_numeric(sc["ADM_RATE"], errors="coerce") * 100
+    yd = tdata[["UNITID", "school", "fall", "y"]]
+    out = []
+    for yr_, d in yd.merge(sc[["UNITID", "fall", "discount", "admit"]], on=["UNITID", "fall"]).groupby("fall"):
+        d = d.dropna(subset=["discount", "admit", "y"]).copy()
+        if len(d) < 30:
+            continue
+        for col in ["discount", "y"]:      # what a college this selective typically has (straight-line fit on admit rate)
+            b = np.polyfit(d["admit"], d[col], 1)
+            d[f"exp_{col}"] = np.polyval(b, d["admit"])
+            d[f"gap_{col}"] = d[col] - d[f"exp_{col}"]
+        out.append(d)
+    return pd.concat(out, ignore_index=True)
+
+
+disc = discount_table(T.version())
+d_years = sorted(disc["fall"].unique())
+d_default = 2022 if 2022 in d_years else d_years[-1]
+chapter(5, "discount", "Colleges that give more aid than expected keep more of their admits",
+        "A college's discount is the share of its full price that the average aided student doesn't pay. More selective "
+        "colleges can charge more, so we compare each college with what is typical for colleges that admit a similar "
+        "share of applicants.")
+dyr = st.select_slider("Entering class (fall)", options=d_years, value=d_default, key="disc_year")
+dd = disc[disc["fall"] == dyr].copy()
+dd["band"] = pd.qcut(dd["gap_discount"].rank(method="first"), 3, labels=["Less aid than expected", "About as expected",
+                                                                          "More aid than expected"])
+bands = dd.groupby("band", observed=True)["gap_y"].mean()
+bcd = dd[dd["UNITID"] == Y.BC_ID]
+slope = np.polyfit(dd["gap_discount"], dd["gap_y"], 1)[0]
+r_d = dd["gap_discount"].corr(dd["gap_y"])
+left, right = st.columns([2, 3])
+with left:
+    fig = go.Figure(go.Bar(
+        x=[t.replace(" than", "<br>than").replace("About as", "About as<br>") for t in bands.index], y=bands.values, marker_line_width=0,
+        marker_color=[POS if v < 0 else MAROON for v in bands.values],
+        text=[f"{v:+.1f} pts" for v in bands.values], textposition="outside", cliponaxis=False, hoverinfo="skip"))
+    fig.add_hline(y=0, line=dict(color=INK, width=1))
+    lim = max(abs(bands).max() * 1.5, 2)
+    fig.update_yaxes(range=[-lim, lim], title="Yield compared with similar colleges", ticksuffix=" pts")
+    fig.update_xaxes(tickangle=0, showline=False, ticks="")
+    fig.update_layout(title=dict(text=f"Each group is a third of the {len(dd)} colleges", font=dict(size=14, color="#555")))
+    st.plotly_chart(style(fig, 400, legend=False), width="stretch", config={"displayModeBar": False})
+with right:
+    show_all_d = st.toggle("Show every college", value=True, key="disc_all")
+    fig = go.Figure()
+    if show_all_d:
+        o = dd[dd["UNITID"] != Y.BC_ID]
+        fig.add_scatter(x=o["gap_discount"], y=o["gap_y"], mode="markers",
+                        marker=dict(color=LIGHT, size=9, line=dict(width=0)), customdata=o[["school", "discount", "y"]],
+                        hovertemplate="<b>%{customdata[0]}</b><br>Discount %{customdata[1]:.0f}% (%{x:+.0f} pts vs. "
+                                      "expected)<br>Yield %{customdata[2]:.0f}% (%{y:+.0f} pts vs. expected)<extra></extra>")
+    xs = np.linspace(dd["gap_discount"].min(), dd["gap_discount"].max(), 20)
+    fig.add_scatter(x=xs, y=slope * xs, mode="lines", line=dict(color=INK, width=1.5, dash="dot"), hoverinfo="skip")
+    if len(bcd):
+        b = bcd.iloc[0]
+        fig.add_scatter(x=[b["gap_discount"]], y=[b["gap_y"]], mode="markers+text", text=["<b>Boston College</b>"],
+                        textposition="bottom center", textfont=dict(color=MAROON, size=13),
+                        marker=dict(color=MAROON, size=16), hoverinfo="skip")
+    fig.add_vline(x=0, line=dict(color="#999", width=1))
+    fig.add_hline(y=0, line=dict(color="#999", width=1))
+    xr = [dd["gap_discount"].min() - 3, dd["gap_discount"].max() + 3]
+    yr_r = [dd["gap_y"].min() - 4, dd["gap_y"].max() + 4]
+    for x_, y_, t_, xa in [(xr[1], yr_r[1], "More aid, more say yes", "right"), (xr[0], yr_r[1], "Less aid, more say yes", "left"),
+                           (xr[0], yr_r[0], "Less aid, fewer say yes", "left"), (xr[1], yr_r[0], "More aid, fewer say yes", "right")]:
+        fig.add_annotation(x=x_, y=y_, text=t_, showarrow=False, xanchor=xa, font=dict(size=12, color="#888"))
+    fig.update_xaxes(title="Discount compared with similar colleges (pts)", range=xr, zeroline=False)
+    fig.update_yaxes(title="Yield compared with similar colleges (pts)", range=yr_r)
+    st.plotly_chart(style(fig, 400, legend=False), width="stretch", config={"displayModeBar": False})
+c1, c2, c3 = st.columns(3)
+if len(bcd):
+    b = bcd.iloc[0]
+    stat(c1, f"{b['discount']:.0f}%", f"BC's discount in fall {dyr}, vs. {b['exp_discount']:.0f}% typical for colleges as selective")
+    stat(c2, f"{b['y']:.0f}%", f"BC's yield, vs. {b['exp_y']:.0f}% typical for colleges as selective")
+stat(c3, f"{slope * 10:+.1f} pts", "more yield for every 10 extra points of discount, across these colleges")
+gap_words = (f"BC gives {abs(b['gap_discount']):.0f} points {'less' if b['gap_discount'] < 0 else 'more'} aid than colleges "
+             f"as selective, and {abs(b['gap_y']):.0f} points {'fewer' if b['gap_y'] < 0 else 'more'} of its admits enroll. "
+             if len(bcd) else "")
+takeaway(gap_words + f"Across all {len(dd)} colleges the pattern is "
+         + ("clear" if abs(r_d) >= 0.3 else "real but loose" if abs(r_d) >= 0.15 else "weak")
+         + ": colleges that discount more than expected tend to keep more of their admits. Aid is one lever among many, "
+           "and this compares colleges with each other, so it doesn't prove that more aid would raise yield on its own.")
+
+# ---------------------------------------------------------------- 6. year to year
 sig_w = within[within["p_value"] < 0.05]
 top = within.iloc[0]
-chapter(4, "within", "Within the same college, what moved yield from one year to the next",
+chapter(6, "within", "Within the same college, what moved yield from one year to the next",
         "This compares each college only with itself. When one of these was higher than usual, yield the "
         "following fall tended to rise (maroon) or fall (blue). Gray means no clear pattern.")
 
@@ -316,7 +467,7 @@ takeaway(("When " + " or ".join(ups) + " went up, more admitted students enrolle
          + ("When " + " or ".join(downs) + " went up, fewer did. " if downs else "")
          + "Hover a bar to see what a typical change looks like in real numbers.")
 
-# ---------------------------------------------------------------- 5. predict BC
+# ---------------------------------------------------------------- 7. predict BC
 def raw_slider(var, v, fallback, key):
     """Slider in real units starting at the real value. Untouched -> returns the real value exactly
     (even if it's missing, so the model handles it the same way the notebook does)."""
@@ -345,7 +496,7 @@ def raw_slider(var, v, fallback, key):
 LEVERS = ["Net price $0-30k", "Net price (all)", "Federal loan share", "6-yr grad rate"]
 bc_real = latest_raw(Y.BC_ID)
 bc_hist_raw = traw[traw["UNITID"] == Y.BC_ID].sort_values("fall")
-chapter(5, "forecast", "What would change BC's yield next fall?",
+chapter(7, "forecast", "What would change BC's yield next fall?",
         f"Based on how these factors line up with yield across {n_schools} colleges, we expect about "
         f"{bc_forecast:.0f}% of the students BC admits for fall {next_year} to enroll. The sliders start at BC's "
         f"real fall {next_year - 1} numbers. Move one to see how the expected yield shifts.")
@@ -404,13 +555,13 @@ stat(c2, f"{bc_forecast - mae:.0f}–{bc_forecast + mae:.0f}%", "likely range")
 stat(c3, f"{scen_fc:.0f}%" if changed else "–",
      f"with your changes ({scen_fc - bc_forecast:+.1f} pts)" if changed else "with your changes: move a slider")
 
-# ---------------------------------------------------------------- 7. class planner
+# ---------------------------------------------------------------- 8. class planner
 adm = F.admissions()
 bc_adm = adm[(adm["unitid"] == Y.BC_ID)].sort_values("year")
 bc_adm = bc_adm[bc_adm["year"] == bc_adm["year"].max()].iloc[0] if len(bc_adm) else None
 default_class = int(round(bc_adm["number_enrolled"], -1)) if bc_adm is not None else 2400
 default_apps = int(round(bc_adm["number_applied"], -2)) if bc_adm is not None else 36000
-chapter(6, "planner", "How many offers does BC need to make?",
+chapter(8, "planner", "How many offers does BC need to make?",
         "Yield decides how many students BC has to admit to fill a class. Set a class size, the number of "
         "applicants and an expected yield. The yield slider starts at our model's prediction.")
 left, right = st.columns([2, 3])
@@ -445,7 +596,7 @@ bs = TT["by_school"].copy()
 n_test = len(bs)
 st.markdown("<br>", unsafe_allow_html=True)
 with st.expander("About the expected yield: how we checked it"):
-    st.markdown(f'<div class="note">The expected yield in section 5 comes from a model that looks at last year\'s '
+    st.markdown(f'<div class="note">The expected yield in section 7 comes from a model that looks at last year\'s '
                 f'numbers for each college. To check it, we split the {n_test} colleges into 5 groups, hid one group '
                 f'at a time while the model learned from the other four, and asked it to estimate the hidden ones. '
                 f'That way every college, BC included, is estimated by a model that never saw it. It was off by about '
@@ -461,7 +612,7 @@ with st.expander("About the expected yield: how we checked it"):
                        font=dict(size=12, color="#888"))
     other = bs[bs["UNITID"] != Y.BC_ID]
     fig.add_scatter(x=other["actual"], y=other["predicted"], mode="markers",
-                    marker=dict(size=11, color=DARK_PEER, opacity=0.8, line=dict(width=0)), customdata=other[["school"]],
+                    marker=dict(size=11, color=OTHER, opacity=0.8, line=dict(width=0)), customdata=other[["school"]],
                     hovertemplate="%{customdata[0]}<br>Real: %{x:.0f}%<br>Estimated: %{y:.0f}%<extra></extra>")
     b = bs[bs["UNITID"] == Y.BC_ID]
     fig.add_scatter(x=b["actual"], y=b["predicted"], mode="markers+text", text=["Boston College"],
@@ -475,7 +626,7 @@ st.markdown("<br><br>", unsafe_allow_html=True)
 st.caption(f"Methods: yield = first-year enrollees / admitted students (IPEDS), fall {first_year}-{last_year}, "
            f"{n_schools} private nonprofit 4-year colleges (admit rate under 50% and 2,000+ undergrads in fall 2019, "
            "plus BC and 14 peers). Factors from College Scorecard, using last year's values; admit rate left out. "
-           "Sections 3 and 5: ExtraTrees (scikit-learn, 400 trees), checked with school-grouped 5-fold cross-validation "
+           "Sections 4 and 7: ExtraTrees (scikit-learn, 400 trees), checked with school-grouped 5-fold cross-validation "
            "(5 repeats); factor strength is permutation importance on the held-out colleges, averaged over folds. "
-           "The forecast and sliders use the same model fit on all colleges. Section 4: "
+           "The forecast and sliders use the same model fit on all colleges. Section 5: discount = 1 - average net price / full cost of attendance (Scorecard COSTT4_A); 'expected' discount and yield are the fitted values from a straight-line fit on admit rate across the colleges that year. Section 6: "
            "school + year fixed effects (statsmodels), effects per 1 standard deviation.")
