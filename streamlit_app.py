@@ -351,88 +351,71 @@ st.markdown('<div class="source">Maroon = Boston College · gray = the other sel
 def discount_table(data_version):
     sc = pd.read_csv(F.SCORECARD_FILE, low_memory=False)
     sc["fall"] = sc["year"].str[:4].astype(int)
-    sc["discount"] = (1 - pd.to_numeric(sc["NPT4_PRIV"], errors="coerce") / pd.to_numeric(sc["COSTT4_A"], errors="coerce")) * 100
-    sc["admit"] = pd.to_numeric(sc["ADM_RATE"], errors="coerce") * 100
-    yd = tdata[["UNITID", "school", "fall", "y"]]
-    out = []
-    for yr_, d in yd.merge(sc[["UNITID", "fall", "discount", "admit"]], on=["UNITID", "fall"]).groupby("fall"):
-        d = d.dropna(subset=["discount", "admit", "y"]).copy()
-        if len(d) < 30:
-            continue
-        for col in ["discount", "y"]:      # what a college this selective typically has (straight-line fit on admit rate)
-            b = np.polyfit(d["admit"], d[col], 1)
-            d[f"exp_{col}"] = np.polyval(b, d["admit"])
-            d[f"gap_{col}"] = d[col] - d[f"exp_{col}"]
-        out.append(d)
-    return pd.concat(out, ignore_index=True)
+    num = lambda c: pd.to_numeric(sc[c], errors="coerce")
+    sc["price"], sc["net"] = num("COSTT4_A"), num("NPT4_PRIV")
+    sc["discount"] = (1 - sc["net"] / sc["price"]) * 100
+    sc["admit"] = num("ADM_RATE") * 100
+    d = tdata[["UNITID", "school", "fall", "y"]].merge(sc[["UNITID", "fall", "price", "net", "discount", "admit"]],
+                                                       on=["UNITID", "fall"])
+    return d.dropna(subset=["discount", "admit", "y"])
 
 
+SIMILAR = 10   # "as selective as BC" = admit rate within 10 points of BC's that fall
 disc = discount_table(T.version())
-d_years = sorted(disc["fall"].unique())
-d_default = 2022 if 2022 in d_years else d_years[-1]
-chapter(5, "discount", "Colleges that give more aid than expected keep more of their admits",
-        "A college's discount is the share of its full price that the average aided student doesn't pay. More selective "
-        "colleges can charge more, so we compare each college with what is typical for colleges that admit a similar "
-        "share of applicants.")
-dyr = st.select_slider("Entering class (fall)", options=d_years, value=d_default, key="disc_year")
-dd = disc[disc["fall"] == dyr].copy()
-dd["band"] = pd.qcut(dd["gap_discount"].rank(method="first"), 3, labels=["Less aid than expected", "About as expected",
-                                                                          "More aid than expected"])
-bands = dd.groupby("band", observed=True)["gap_y"].mean()
-bcd = dd[dd["UNITID"] == Y.BC_ID]
-slope = np.polyfit(dd["gap_discount"], dd["gap_y"], 1)[0]
-r_d = dd["gap_discount"].corr(dd["gap_y"])
+d_years = sorted(y_ for y_, g_ in disc.groupby("fall") if (g_["UNITID"] == Y.BC_ID).any() and len(g_) >= 30)
+dyr = 2022 if 2022 in d_years else d_years[-1]
+bcd0 = disc[(disc["fall"] == dyr) & (disc["UNITID"] == Y.BC_ID)].iloc[0]
+chapter(5, "discount", "Do bigger discounts win over more admitted students?",
+        f"Few families pay full price. In fall {dyr}, BC's full price (tuition, housing and fees) was "
+        f"${bcd0['price']:,.0f}, but the average student who got aid paid ${bcd0['net']:,.0f}. That is a "
+        f"{bcd0['discount']:.0f}% discount. Here we compare BC only with colleges about as hard to get into, "
+        f"meaning they admit within {SIMILAR} points of BC's share of applicants.")
+dyr = st.select_slider("Entering class (fall)", options=d_years, value=dyr, key="disc_year")
+dd = disc[disc["fall"] == dyr]
+bcd = dd[dd["UNITID"] == Y.BC_ID].iloc[0]
+sim = dd[(dd["admit"] - bcd["admit"]).abs() <= SIMILAR].copy()
+oth = sim[sim["UNITID"] != Y.BC_ID]
+cut = oth["discount"].median()
+big, small = oth[oth["discount"] >= cut], oth[oth["discount"] < cut]
 left, right = st.columns([2, 3])
 with left:
-    fig = go.Figure(go.Bar(
-        x=[t.replace(" than", "<br>than").replace("About as", "About as<br>") for t in bands.index], y=bands.values, marker_line_width=0,
-        marker_color=[POS if v < 0 else MAROON for v in bands.values],
-        text=[f"{v:+.1f} pts" for v in bands.values], textposition="outside", cliponaxis=False, hoverinfo="skip"))
-    fig.add_hline(y=0, line=dict(color=INK, width=1))
-    lim = max(abs(bands).max() * 1.5, 2)
-    fig.update_yaxes(range=[-lim, lim], title="Yield compared with similar colleges", ticksuffix=" pts")
-    fig.update_xaxes(tickangle=0, showline=False, ticks="")
-    fig.update_layout(title=dict(text=f"Each group is a third of the {len(dd)} colleges", font=dict(size=14, color="#555")))
+    labels = ["Colleges with<br>smaller discounts", "Colleges with<br>bigger discounts", "<b>Boston College</b>"]
+    vals = [small["y"].mean(), big["y"].mean(), bcd["y"]]
+    fig = go.Figure(go.Bar(x=labels, y=vals, marker_color=[LIGHT, INK, MAROON], marker_line_width=0, width=0.6,
+                           text=[f"<b>{v:.0f}%</b>" for v in vals], textposition="outside", cliponaxis=False,
+                           textfont=dict(size=18), hoverinfo="skip"))
+    fig.update_yaxes(visible=False, range=[0, max(vals) * 1.25])
+    fig.update_xaxes(showline=False, ticks="", tickfont=dict(size=13))
+    fig.update_layout(title=dict(text=f"Share of admits who enroll, at the {len(oth)}<br>colleges as selective as BC",
+                                 font=dict(size=14, color="#555")))
     st.plotly_chart(style(fig, 400, legend=False), width="stretch", config={"displayModeBar": False})
 with right:
-    show_all_d = st.toggle("Show every college", value=True, key="disc_all")
     fig = go.Figure()
-    if show_all_d:
-        o = dd[dd["UNITID"] != Y.BC_ID]
-        fig.add_scatter(x=o["gap_discount"], y=o["gap_y"], mode="markers",
-                        marker=dict(color=LIGHT, size=9, line=dict(width=0)), customdata=o[["school", "discount", "y"]],
-                        hovertemplate="<b>%{customdata[0]}</b><br>Discount %{customdata[1]:.0f}% (%{x:+.0f} pts vs. "
-                                      "expected)<br>Yield %{customdata[2]:.0f}% (%{y:+.0f} pts vs. expected)<extra></extra>")
-    xs = np.linspace(dd["gap_discount"].min(), dd["gap_discount"].max(), 20)
-    fig.add_scatter(x=xs, y=slope * xs, mode="lines", line=dict(color=INK, width=1.5, dash="dot"), hoverinfo="skip")
-    if len(bcd):
-        b = bcd.iloc[0]
-        fig.add_scatter(x=[b["gap_discount"]], y=[b["gap_y"]], mode="markers+text", text=["<b>Boston College</b>"],
-                        textposition="bottom center", textfont=dict(color=MAROON, size=13),
-                        marker=dict(color=MAROON, size=16), hoverinfo="skip")
-    fig.add_vline(x=0, line=dict(color="#999", width=1))
-    fig.add_hline(y=0, line=dict(color="#999", width=1))
-    xr = [dd["gap_discount"].min() - 3, dd["gap_discount"].max() + 3]
-    yr_r = [dd["gap_y"].min() - 4, dd["gap_y"].max() + 4]
-    for x_, y_, t_, xa in [(xr[1], yr_r[1], "More aid, more say yes", "right"), (xr[0], yr_r[1], "Less aid, more say yes", "left"),
-                           (xr[0], yr_r[0], "Less aid, fewer say yes", "left"), (xr[1], yr_r[0], "More aid, fewer say yes", "right")]:
-        fig.add_annotation(x=x_, y=y_, text=t_, showarrow=False, xanchor=xa, font=dict(size=12, color="#888"))
-    fig.update_xaxes(title="Discount compared with similar colleges (pts)", range=xr, zeroline=False)
-    fig.update_yaxes(title="Yield compared with similar colleges (pts)", range=yr_r)
+    fig.add_scatter(x=oth["discount"], y=oth["y"], mode="markers", marker=dict(color=OTHER, size=10, line=dict(width=0)),
+                    customdata=np.c_[oth["school"], oth["net"]],
+                    hovertemplate="<b>%{customdata[0]}</b><br>Discount %{x:.0f}% (aided students paid "
+                                  "$%{customdata[1]:,.0f})<br>%{y:.0f}% of admits enrolled<extra></extra>")
+    fit = np.polyfit(sim["discount"], sim["y"], 1)
+    xs = np.linspace(sim["discount"].min(), sim["discount"].max(), 20)
+    fig.add_scatter(x=xs, y=np.polyval(fit, xs), mode="lines", line=dict(color=INK, width=1.5, dash="dot"), hoverinfo="skip")
+    fig.add_scatter(x=[bcd["discount"]], y=[bcd["y"]], mode="markers+text", text=["<b>Boston College</b>"],
+                    textposition="bottom center", textfont=dict(color=MAROON, size=13), marker=dict(color=MAROON, size=16),
+                    hoverinfo="skip")
+    fig.update_xaxes(title="Discount for the average aided student", ticksuffix="%")
+    fig.update_yaxes(title="Share of admits who enroll", ticksuffix="%")
+    fig.update_layout(title=dict(text="Each dot is one college. Farther right = bigger discount.",
+                                 font=dict(size=14, color="#555")))
     st.plotly_chart(style(fig, 400, legend=False), width="stretch", config={"displayModeBar": False})
 c1, c2, c3 = st.columns(3)
-if len(bcd):
-    b = bcd.iloc[0]
-    stat(c1, f"{b['discount']:.0f}%", f"BC's discount in fall {dyr}, vs. {b['exp_discount']:.0f}% typical for colleges as selective")
-    stat(c2, f"{b['y']:.0f}%", f"BC's yield, vs. {b['exp_y']:.0f}% typical for colleges as selective")
-stat(c3, f"{slope * 10:+.1f} pts", "more yield for every 10 extra points of discount, across these colleges")
-gap_words = (f"BC gives {abs(b['gap_discount']):.0f} points {'less' if b['gap_discount'] < 0 else 'more'} aid than colleges "
-             f"as selective, and {abs(b['gap_y']):.0f} points {'fewer' if b['gap_y'] < 0 else 'more'} of its admits enroll. "
-             if len(bcd) else "")
-takeaway(gap_words + f"Across all {len(dd)} colleges the pattern is "
-         + ("clear" if abs(r_d) >= 0.3 else "real but loose" if abs(r_d) >= 0.15 else "weak")
-         + ": colleges that discount more than expected tend to keep more of their admits. Aid is one lever among many, "
-           "and this compares colleges with each other, so it doesn't prove that more aid would raise yield on its own.")
+stat(c1, f"{bcd['discount']:.0f}%", f"BC's discount in fall {dyr}")
+stat(c2, f"{oth['discount'].median():.0f}%", "typical discount at colleges as selective")
+stat(c3, f"{bcd['y']:.0f}%", f"of BC's admits enrolled, vs. {oth['y'].median():.0f}% at the typical college as selective")
+diff = big["y"].mean() - small["y"].mean()
+side = "smaller" if bcd["discount"] < cut else "bigger"
+takeaway(f"Among colleges as selective as BC, the ones with bigger discounts enrolled {big['y'].mean():.0f}% of the "
+         f"students they admitted, compared with {small['y'].mean():.0f}% for the ones with smaller discounts. "
+         f"In fall {dyr} BC was on the {side}-discount side, with {bcd['y']:.0f}% of admits enrolling. Price is not the only reason students choose a college, so read this "
+         f"as a pattern, not a promise.")
 
 # ---------------------------------------------------------------- 6. year to year
 sig_w = within[within["p_value"] < 0.05]
@@ -628,5 +611,5 @@ st.caption(f"Methods: yield = first-year enrollees / admitted students (IPEDS), 
            "plus BC and 14 peers). Factors from College Scorecard, using last year's values; admit rate left out. "
            "Sections 4 and 7: ExtraTrees (scikit-learn, 400 trees), checked with school-grouped 5-fold cross-validation "
            "(5 repeats); factor strength is permutation importance on the held-out colleges, averaged over folds. "
-           "The forecast and sliders use the same model fit on all colleges. Section 5: discount = 1 - average net price / full cost of attendance (Scorecard COSTT4_A); 'expected' discount and yield are the fitted values from a straight-line fit on admit rate across the colleges that year. Section 6: "
+           "The forecast and sliders use the same model fit on all colleges. Section 5: discount = 1 - average net price / full cost of attendance (Scorecard COSTT4_A); compared among colleges whose admit rate is within 10 points of BC's that fall; bigger vs. smaller = above vs. below the median discount of that group. Section 6: "
            "school + year fixed effects (statsmodels), effects per 1 standard deviation.")
