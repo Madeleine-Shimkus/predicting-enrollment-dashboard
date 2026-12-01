@@ -50,7 +50,7 @@ FRIENDLY = {
     "Net price $0-30k": "Yearly cost after aid, families earning under $30k",
     "Federal loan share": "Students taking federal loans",
     "Instruction $/student": "Instruction spending per student",
-    "Avg faculty salary": "Average faculty salary (per month)",
+    "Avg faculty salary": "Average faculty salary (per year)",
     "Net price (all)": "Yearly cost after aid, average aided student",
     "Student-faculty ratio": "Students per faculty member",
     "6-yr grad rate": "Six-year graduation rate",
