@@ -216,6 +216,7 @@ st.markdown(
     <div class="dek">Here is why, and what it means for next year's class. We compared BC with
     {n_schools - 1} other selective private colleges to find what sets the colleges admitted students choose apart.</div>
     <div class="byline">By <b>Ellie El-Fishawy, Francesco Noble, Yennie Park, Madeleine Shimkus and Nolan Senecal</b>
+    &nbsp;·&nbsp; Mentors: <b>Prof. Nam Wook Kim and Yuhan Jiang</b>
     &nbsp;·&nbsp; Data science capstone &nbsp;·&nbsp; Data: College Scorecard, IPEDS</div>
     <div class="yieldbox">
       <div class="dots">{''.join('<span class="on"></span>' if i < round(bc_last) else '<span></span>' for i in range(100))}</div>
@@ -300,8 +301,8 @@ with st.expander("How does BC's growth in applications compare with other colleg
     chart_title(f"Change in applications since fall {y0}", f"fall {y0}–{y1}")
     fig = go.Figure()
     fig.add_scatter(x=med.index, y=med.values, mode="lines", line=dict(color=INK, width=2, dash="dash"),
-                    hovertemplate="Typical college, fall %{x}: %{y:+.0f}%<extra></extra>")
-    fig.add_annotation(x=y1, y=float(med.iloc[-1]), text="Typical college", showarrow=False, xanchor="left",
+                    hovertemplate=f"Median of the {n_schools} schools, fall %{{x}}: %{{y:+.0f}}%<extra></extra>")
+    fig.add_annotation(x=y1, y=float(med.iloc[-1]), text=f"Median of the {n_schools} schools", showarrow=False, xanchor="left",
                        xshift=8, font=dict(size=13, color=INK))
     if PICK_ID is not None and (g["UNITID"] == PICK_ID).any():
         pg = g[g["UNITID"] == PICK_ID].sort_values("fall")
@@ -317,21 +318,21 @@ with st.expander("How does BC's growth in applications compare with other colleg
     fig.update_xaxes(range=[y0 - 0.5, y1 + 4.5], tickvals=list(range(y0 + 1, y1 + 1, 2)))
     fig.update_yaxes(ticksuffix="%")
     show(fig, 400)
-    takeaway(f"Applications to BC grew {bcg['growth'].iloc[-1]:.0f}%, while the typical college grew "
+    takeaway(f"Applications to BC grew {bcg['growth'].iloc[-1]:.0f}%, while the median school of the {n_schools} grew "
              f"{med.iloc[-1]:.0f}%. BC's yield still rose, so a bigger pool is not the whole story.")
 
 # ---- 2. yield over time
 gap_now = bc_last - all_med.loc[last_year]
 jump = bc[bc["fall"].between(2019, 2021)]
-chapter(2, "time", f"BC went from below the typical college to well above it",
-        f"For most of the 2010s BC's yield trailed the typical selective college. Around 2020 it jumped, and by fall "
+chapter(2, "time", f"BC went from below the median of the {n_schools} schools to well above it",
+        f"For most of the 2010s BC's yield trailed the median of the {n_schools} selective schools we studied. Around 2020 it jumped, and by fall "
         f"{last_year} it was {abs(gap_now):.0f} percentage points {'above' if gap_now >= 0 else 'below'}, "
         f"ranking #{bc_rank} of {len(latest)}.")
-chart_title("Yield at BC and the typical college", f"fall {first_year}–{last_year}")
+chart_title(f"Yield at BC and the median of the {n_schools} schools", f"fall {first_year}–{last_year}")
 fig = go.Figure()
 fig.add_scatter(x=all_med.index, y=all_med.values, mode="lines", line=dict(color=INK, width=2, dash="dash"),
-                hovertemplate="Typical college, fall %{x}: %{y:.0f}%<extra></extra>")
-fig.add_annotation(x=last_year, y=float(all_med.iloc[-1]), text="Typical college", showarrow=False, xanchor="left",
+                hovertemplate=f"Median of the {n_schools} schools, fall %{{x}}: %{{y:.0f}}%<extra></extra>")
+fig.add_annotation(x=last_year, y=float(all_med.iloc[-1]), text=f"Median of the {n_schools} schools", showarrow=False, xanchor="left",
                    xshift=8, font=dict(size=13, color=INK))
 if PICK_ID is not None:
     pp = data[data["UNITID"] == PICK_ID].sort_values("fall")
@@ -380,7 +381,7 @@ SHORT = {"6-yr grad rate": "graduation rate", "Avg faculty salary": "faculty sal
 top2 = [SHORT[v] for v in imp.index[:2]]
 part_header("Part 2", "part-why", "Why it changed",
             f"Colleges with a higher {top2[0]} and {top2[1]} win over more of the students they admit. Aid helps too: "
-            "among colleges as hard to get into as BC, the ones that give more aid keep more of their admits.")
+            "among colleges of similar selectivity to BC, the ones that give more aid keep more of their admits.")
 
 # ---- 3. factors
 yrs = traw[traw["fall"] >= T.MIN_YEAR - 1]
@@ -396,6 +397,8 @@ def fmt(var, x):
         return f"{x * 100:.0f}%"
     if var == "Student-faculty ratio":
         return f"{x:.0f} to 1"
+    if var == "Avg faculty salary":   # Scorecard reports it per month
+        return f"${x * 12:,.0f} a year"
     return f"${x:,.0f}"
 
 
@@ -423,12 +426,12 @@ d_top = cmp.dropna(subset=[imp.index[0], "y"])
 r_top = d_top[imp.index[0]].corr(d_top["y"])
 takeaway(f"Colleges with a {'higher' if r_top > 0 else 'lower'} {top2[0]} tend to have higher yield. "
          f"{top2[0].capitalize()} and {top2[1]} stand far ahead of the rest. Overall cost after aid does little on its own "
-         "across all colleges, but aid matters when you compare colleges that are equally hard to get into (next chapter).")
+         "across all colleges, but aid matters when you compare colleges of similar selectivity (next chapter).")
 with st.expander("See every college for one factor"):
     pick = st.selectbox("Factor", list(imp.index), format_func=lambda v: SHORT[v].capitalize(), key="f_pick")
     d = cmp.dropna(subset=[pick, "y"]).copy()
     share = pick in T.SHARES
-    d["x"] = d[pick] * 100 if share else d[pick]
+    d["x"] = d[pick] * 100 if share else (d[pick] * 12 if pick == "Avg faculty salary" else d[pick])
     bx, by = float(d.loc[d["UNITID"] == Y.BC_ID, "x"].iloc[0]), float(d.loc[d["UNITID"] == Y.BC_ID, "y"].iloc[0])
     d["rel"] = [f"{'higher' if x > bx else 'lower'} {SHORT[pick]} and {'higher' if y > by else 'lower'} yield than BC"
                 for x, y in zip(d["x"], d["y"])]
@@ -451,7 +454,7 @@ with st.expander("See every college for one factor"):
     show(fig, 400)
 
 # ---- 4. aid
-SIMILAR = 10   # "as hard to get into as BC" = admit rate within 10 percentage points of BC's that fall
+SIMILAR = 10   # "similar selectivity" = admit rate within 10 percentage points of BC's that fall
 disc = tdata[["UNITID", "school", "fall", "y"]].merge(discount_table(T.version()), on=["UNITID", "fall"]).dropna(
     subset=["aid", "admit", "y"])
 d_years = sorted(y_ for y_, g_ in disc.groupby("fall") if (g_["UNITID"] == Y.BC_ID).any() and len(g_) >= 30)
@@ -472,13 +475,13 @@ chapter(4, "aid", "Colleges that give more aid keep more of their admits, and BC
         + ("less than most" if bc_less else "more than most"),
         f"Few families pay full price. In fall {recent}, BC's full price (tuition, housing and fees) was "
         f"${b_recent['price']:,.0f}, and the average student who got aid paid ${b_recent['net']:,.0f}. So aid covered "
-        f"{b_recent['aid']:.0f}% of the full price. Here BC is compared only with colleges about as hard to get into "
+        f"{b_recent['aid']:.0f}% of the full price. Here BC is compared only with colleges of similar selectivity "
         f"(admit rates within {SIMILAR} percentage points of BC's).")
 dyr = st.radio("Entering class", [recent, earlier], horizontal=True, format_func=lambda y_: f"Fall {y_}", key="aid_year")
 bcd, sim, oth = aid_group(dyr)
 cut = oth["aid"].median()
 big, small = oth[oth["aid"] >= cut], oth[oth["aid"] < cut]
-chart_title(f"Yield at the {len(oth)} colleges as hard to get into as BC", f"fall {dyr}")
+chart_title(f"Yield at the {len(oth)} colleges of similar selectivity to BC", f"fall {dyr}")
 labels = ["Colleges giving<br>less aid", "Colleges giving<br>more aid", "<b>Boston College</b>"]
 vals = [small["y"].mean(), big["y"].mean(), bcd["y"]]
 colors = [LIGHT, INK, MAROON_FILL]
@@ -494,13 +497,13 @@ fig.update_xaxes(showline=False, ticks="", tickfont=dict(size=13))
 show(fig, 340)
 c1, c2, c3 = st.columns(3)
 stat(c1, f"{bcd['aid']:.0f}%", f"of full price covered by aid at BC, fall {dyr}")
-stat(c2, f"{oth['aid'].median():.0f}%", "at the typical college as hard to get into")
-stat(c3, f"{bcd['y']:.0f}%", f"BC's yield, vs. {oth['y'].median():.0f}% at the typical college as hard to get into")
+stat(c2, f"{oth['aid'].median():.0f}%", "at the median college of similar selectivity")
+stat(c3, f"{bcd['y']:.0f}%", f"BC's yield, vs. {oth['y'].median():.0f}% at the median college of similar selectivity")
 side = "less" if bcd["aid"] < cut else "more"
 takeaway(f"Colleges giving more aid enrolled {people(big['y'].mean())} of the students they admitted; colleges giving "
          f"less enrolled {people(small['y'].mean())}. In fall {dyr} BC was among those giving {side} aid. Aid is not the "
          "only reason students choose a college, so read this as a pattern, not a promise.")
-with st.expander("See every college as hard to get into as BC"):
+with st.expander("See every college of similar selectivity to BC"):
     o = oth[oth["UNITID"] != PICK_ID].copy()
     o["rel"] = [f"{'more' if a > bcd['aid'] else 'less'} aid and {'higher' if y > bcd['y'] else 'lower'} yield than BC"
                 for a, y in zip(o["aid"], o["y"])]
@@ -547,6 +550,11 @@ def slider_spec(var, start_val):
     if var == "Student-faculty ratio":
         s = int(round(start_val))
         return (lab, max(3, s - 6), s + 6, s, 1, None, float, float)
+    if var == "Avg faculty salary":   # Scorecard stores it per month; people think per year
+        k = start_val * 12 / 1000
+        step = 1.0
+        lo, hi = float(round(k * 0.6)), float(round(k * 1.4))
+        return (lab, lo, hi, min(max(float(round(k)), lo), hi), step, "$%.0fk", lambda o: o * 1000 / 12, lambda r: r * 12 / 1000)
     k = start_val / 1000
     step = 0.1 if k < 20 else 0.5
     lo, hi = round(k * 0.6 / step) * step, round(k * 1.4 / step) * step
@@ -712,7 +720,7 @@ st.markdown(
     <li><b>{top2[0].capitalize()} and {top2[1]} matter most.</b> Across {n_schools} colleges, these two best separate
     the colleges admitted students choose from the ones they pass on.</li>
     <li><b>{price_head}</b> In fall {recent}, aid covered {b0['aid']:.0f}% of BC's full price, compared with
-    {s0['aid'].median():.0f}% at the typical college as hard to get into, and colleges giving more aid kept more of their
+    {s0['aid'].median():.0f}% at the median college of similar selectivity, and colleges giving more aid kept more of their
     admits.</li>
     <li><b>Planning depends on getting yield right.</b> We estimate about {bc_forecast:.0f}% for fall {next_year}. Each
     percentage point off means roughly {letters_per_pt:,.0f} more or fewer letters for the same class.</li>
@@ -726,11 +734,11 @@ key_numbers = pd.DataFrame([
     ("BC yield", f"fall {first_year}", round(bc_first, 1)),
     ("BC yield", f"fall {last_year}", round(bc_last, 1)),
     ("BC yield rank", f"fall {last_year}", f"{bc_rank} of {len(latest)}"),
-    ("Typical college yield (median)", f"fall {last_year}", round(float(all_med.loc[last_year]), 1)),
+    (f"Median yield of the {n_schools} schools", f"fall {last_year}", round(float(all_med.loc[last_year]), 1)),
     ("Estimated BC yield", f"fall {next_year}", round(bc_forecast, 1)),
     ("Likely range (+/- average miss)", f"fall {next_year}", f"{bc_forecast - mae:.1f} to {bc_forecast + mae:.1f}"),
     ("Aid as % of full price, BC", f"fall {recent}", round(float(b0["aid"]), 1)),
-    ("Aid as % of full price, typical college as hard to get into", f"fall {recent}", round(float(s0["aid"].median()), 1)),
+    ("Aid as % of full price, median college of similar selectivity", f"fall {recent}", round(float(s0["aid"].median()), 1)),
     ("Strongest factors", f"fall {T.MIN_YEAR}-{last_year}", f"{top2[0]}, {top2[1]}"),
     ("Extra letters per 1 point lower yield", f"class of {default_class:,}", round(letters_per_pt)),
 ], columns=["measure", "period", "value"])
