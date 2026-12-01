@@ -9,7 +9,12 @@ importance on the held-out schools, averaged over the 5 folds.
 For the forward-looking forecast and the what-if sliders, the same ExtraTrees settings are fit
 on all schools.
 
-To update: replace data/yield_data.csv with a new yield_data.csv (the one the script reads).
+The cross-validation is slow (about 25 model fits), so it is run ahead of time by
+scripts/build_model_results.py and saved to data/model/. The dashboard only reads those files
+and fits the one forecast model, which keeps it light enough for Streamlit Community Cloud.
+
+To update: replace data/yield_data.csv with a new yield_data.csv (the one the script reads),
+then run  python scripts/build_model_results.py  and commit data/model/.
 """
 from pathlib import Path
 
@@ -22,6 +27,7 @@ from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.pipeline import make_pipeline
 
 DATA_FILE = Path(__file__).parent / "data" / "yield_data.csv"
+RESULTS = Path(__file__).parent / "data" / "model"
 BC_ID = 164924
 MIN_YEAR = 2010
 K = 5            # folds
@@ -54,7 +60,8 @@ MODELS = ["Average yield (baseline)", "Average by year (baseline)", "ExtraTrees"
 
 
 def version():
-    return DATA_FILE.stat().st_mtime
+    files = [DATA_FILE] + sorted(RESULTS.glob("*.csv"))
+    return tuple(f.stat().st_mtime for f in files if f.exists())
 
 
 def load():
@@ -95,9 +102,10 @@ def transform(label, value):
 
 
 # ---------------------------------------------------------------- model (same settings as everytrees.py)
-def make_extratrees():
+def make_extratrees(n_jobs=1):
+    # n_jobs=1 by default: extra cores cost memory, and Streamlit Cloud stops apps that use too much
     return make_pipeline(SimpleImputer(strategy="median"), ExtraTreesRegressor(
-        n_estimators=400, min_samples_leaf=5, max_features=0.7, n_jobs=-1, random_state=0))
+        n_estimators=400, min_samples_leaf=5, max_features=0.7, n_jobs=n_jobs, random_state=0))
 
 
 class ExtraTrees:
@@ -106,7 +114,6 @@ class ExtraTrees:
     def __init__(self, tr, feats):
         self.cols = list(feats) + ["fall"]
         self.pipe = make_extratrees().fit(tr[self.cols], tr["y"])
-        self.pipe[-1].set_params(n_jobs=1)   # one row at a time for the sliders: one core is faster
 
     def predict(self, te):
         return np.clip(self.pipe.predict(te[self.cols]), 1, 100)
@@ -118,7 +125,8 @@ def _folds(data, rep):
     return data["UNITID"].map({u: i % K for i, u in enumerate(ids)}).values
 
 
-def evaluate(data, feats):
+def evaluate(data, feats, n_jobs=-1):
+    """The slow part: repeated school-grouped CV + permutation importance. Run offline (see the script)."""
     cols = list(feats) + ["fall"]
     y = data["y"].values
     rows, oof0, imp_folds = [], None, []
@@ -131,7 +139,7 @@ def evaluate(data, feats):
             oof["Average yield (baseline)"][te_m] = tr["y"].mean()
             oof["Average by year (baseline)"][te_m] = (te["fall"].map(tr.groupby("fall")["y"].mean())
                                                         .fillna(tr["y"].mean()).values)
-            pipe = make_extratrees().fit(tr[cols], tr["y"])
+            pipe = make_extratrees(n_jobs).fit(tr[cols], tr["y"])
             pipe[-1].set_params(n_jobs=1)   # small predict batches are faster on one core; results are identical
             oof["ExtraTrees"][te_m] = np.clip(pipe.predict(te[cols]), 1, 100)
             if rep == 0:
@@ -151,5 +159,30 @@ def evaluate(data, feats):
     school_r2 = r2_score(by_school["actual"], by_school["predicted"])
     imp_all = pd.concat(imp_folds, axis=1).mean(axis=1)
     importance = imp_all.drop("fall").sort_values(ascending=False)
-    return dict(model=ExtraTrees(data, feats), scores=scores, out=out, by_school=by_school,
-                school_r2=school_r2, importance=importance, year_importance=float(imp_all["fall"]))
+    return dict(scores=scores, out=out, by_school=by_school, school_r2=school_r2,
+                importance=importance, year_importance=float(imp_all["fall"]))
+
+
+# ---------------------------------------------------------------- saved results (what the dashboard reads)
+def save_results(res):
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    res["scores"].rename_axis("model").to_csv(RESULTS / "scores.csv")
+    res["out"].to_csv(RESULTS / "predictions.csv", index=False)
+    res["by_school"].to_csv(RESULTS / "by_school.csv", index=False)
+    imp = pd.concat([res["importance"], pd.Series({"fall": res["year_importance"]})])
+    imp.rename_axis("factor").rename("importance").to_csv(RESULTS / "importance.csv")
+    pd.Series({"school_r2": res["school_r2"]}).rename_axis("stat").rename("value").to_csv(RESULTS / "summary.csv")
+
+
+def load_results():
+    scores = pd.read_csv(RESULTS / "scores.csv", index_col="model")
+    imp = pd.read_csv(RESULTS / "importance.csv", index_col="factor")["importance"]
+    summary = pd.read_csv(RESULTS / "summary.csv", index_col="stat")["value"]
+    return dict(scores=scores, out=pd.read_csv(RESULTS / "predictions.csv"),
+                by_school=pd.read_csv(RESULTS / "by_school.csv"), school_r2=float(summary["school_r2"]),
+                importance=imp.drop("fall").sort_values(ascending=False), year_importance=float(imp["fall"]))
+
+
+def results_ready():
+    return all((RESULTS / f).exists() for f in
+               ["scores.csv", "predictions.csv", "by_school.csv", "importance.csv", "summary.csv"])
