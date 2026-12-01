@@ -8,7 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import features as F
-import tts_model as T
+import extratrees_model as T
 import yield_model as Y
 
 st.set_page_config(page_title="Who Says Yes to BC?", page_icon=":eagle:", layout="wide")
@@ -102,7 +102,7 @@ def get_data(data_version):  # data_version changes when any data file changes, 
 
 @st.cache_resource
 def get_tts(data_version):
-    """The train/test-split model (Yield_TTS notebook): fit once, reused on every slider move."""
+    """The ExtraTrees model (everytrees.py): checked once with school-grouped 5-fold CV, reused on every slider move."""
     tdata, traw, tfeats, _ = T.load()
     return tdata, traw, tfeats, T.evaluate(tdata, tfeats)
 
@@ -110,7 +110,7 @@ def get_tts(data_version):
 data, within, across, fitted, explained = get_data(Y.version())
 tdata, traw, tfeats, TT = get_tts(T.version())
 next_year = int(tdata["fall"].max()) + 1
-mae = float(TT["scores"].loc["Blend", "MAE"])
+mae = float(TT["scores"].loc["ExtraTrees", "MAE"])
 
 
 def latest_raw(uid):
@@ -446,10 +446,12 @@ n_test = len(bs)
 st.markdown("<br>", unsafe_allow_html=True)
 with st.expander("About the expected yield: how we checked it"):
     st.markdown(f'<div class="note">The expected yield in section 5 comes from a model that looks at last year\'s '
-                f'numbers for each college. To check it, we hid {n_test} colleges (including BC) while it learned '
-                f'from the rest, then asked it to estimate the hidden ones. It was off by about {mae:.0f} points on '
-                f'average, compared with {TT["scores"].loc["Training mean", "MAE"]:.0f} points for just guessing the '
-                'average college. Each dot below is one hidden college.</div>', unsafe_allow_html=True)
+                f'numbers for each college. To check it, we split the {n_test} colleges into 5 groups, hid one group '
+                f'at a time while the model learned from the other four, and asked it to estimate the hidden ones. '
+                f'That way every college, BC included, is estimated by a model that never saw it. It was off by about '
+                f'{mae:.0f} points on average, compared with '
+                f'{TT["scores"].loc["Average yield (baseline)", "MAE"]:.0f} points for just guessing the average '
+                f'college. Each dot below is one college, estimated while it was hidden.</div>', unsafe_allow_html=True)
     fig = go.Figure()
     lo = min(bs["actual"].min(), bs["predicted"].min()) - 4
     hi = max(bs["actual"].max(), bs["predicted"].max()) + 4
@@ -473,6 +475,7 @@ st.markdown("<br><br>", unsafe_allow_html=True)
 st.caption(f"Methods: yield = first-year enrollees / admitted students (IPEDS), fall {first_year}-{last_year}, "
            f"{n_schools} private nonprofit 4-year colleges (admit rate under 50% and 2,000+ undergrads in fall 2019, "
            "plus BC and 14 peers). Factors from College Scorecard, using last year's values; admit rate left out. "
-           "Section 3 and 5: Ridge regression + gradient boosting (scikit-learn), averaged, trained with a school-level "
-           "80/20 train/test split; factor strength is permutation importance on the held-out colleges. Section 4: "
+           "Sections 3 and 5: ExtraTrees (scikit-learn, 400 trees), checked with school-grouped 5-fold cross-validation "
+           "(5 repeats); factor strength is permutation importance on the held-out colleges, averaged over folds. "
+           "The forecast and sliders use the same model fit on all colleges. Section 4: "
            "school + year fixed effects (statsmodels), effects per 1 standard deviation.")
