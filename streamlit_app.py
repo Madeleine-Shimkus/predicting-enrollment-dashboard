@@ -149,20 +149,23 @@ def people(pct):
 
 
 # ---------------------------------------------------------------- data
-@st.cache_data
+@st.cache_data(max_entries=1)
 def get_data(data_version):  # data_version changes when any data file changes, so the cache refreshes
     data, within, across = Y.load()
     return data, within, across
 
 
-@st.cache_resource
+@st.cache_resource(max_entries=1)
 def get_model(data_version):
-    """The ExtraTrees model (everytrees.py): checked once with school-grouped 5-fold CV, reused on every slider move."""
+    """The ExtraTrees model (everytrees.py). The slow accuracy checks are read from data/model/
+    (made by scripts/build_model_results.py); only the forecast model is fit here."""
     tdata, traw, tfeats, _ = T.load()
-    return tdata, traw, tfeats, T.evaluate(tdata, tfeats)
+    res = T.load_results() if T.results_ready() else T.evaluate(tdata, tfeats, n_jobs=1)
+    res["model"] = T.ExtraTrees(tdata, tfeats)
+    return tdata, traw, tfeats, res
 
 
-@st.cache_data
+@st.cache_data(max_entries=1)
 def discount_table(data_version):
     sc = pd.read_csv(F.SCORECARD_FILE, low_memory=False)
     sc["fall"] = sc["year"].str[:4].astype(int)

@@ -22,7 +22,8 @@ factors move it.
   school-grouped 5-fold cross-validation (every college, BC included, is predicted by a model that
   never saw it). Factor strength is permutation importance on the held-out colleges. The forecast
   and sliders use the same settings fit on all colleges. File: `data/yield_data.csv`. To update,
-  replace it with a new `yield_data.csv`.
+  replace it with a new `yield_data.csv`, run `python scripts/build_model_results.py`, and commit
+  `data/model/` (the slow accuracy checks are saved there so the app loads in seconds).
 
 ## Data files
 
