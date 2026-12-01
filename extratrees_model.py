@@ -136,7 +136,7 @@ def evaluate(data, feats):
             oof["ExtraTrees"][te_m] = np.clip(pipe.predict(te[cols]), 1, 100)
             if rep == 0:
                 pi = permutation_importance(pipe, te[cols], te["y"], n_repeats=10, random_state=0,
-                                            scoring="neg_mean_absolute_error", n_jobs=-1)
+                                            scoring="neg_mean_absolute_error", n_jobs=1)
                 imp_folds.append(pd.Series(pi.importances_mean, index=cols))
         for m in MODELS:
             rows.append({"repeat": rep, "model": m, "R2": r2_score(y, oof[m]), "MAE": mean_absolute_error(y, oof[m]),
