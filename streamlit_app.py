@@ -211,18 +211,16 @@ YIELD_AXIS = "Yield (% of admitted students who enroll)"
 st.markdown(
     f"""
     <div class="kicker">Boston College admissions · fall {first_year}–{last_year}</div>
-    <div class="headline">Boston College now wins over {people(bc_last).replace('about ', '')} admitted students,
-    up from {people(bc_first).replace('about ', '')}</div>
-    <div class="dek">Here is why, and what it means for next year's class. We compared BC with
-    {n_schools - 1} other selective private colleges to find what sets the colleges admitted students choose apart.</div>
-    <div class="byline">By <b>Ellie El-Fishawy, Francesco Noble, Yennie Park, Madeleine Shimkus and Nolan Senecal</b>
+    <div class="headline">{people(bc_last).replace('about ', '')} admitted students ({last_year}) now choose BC,
+    up from {people(bc_first).replace('about ', '')} ({first_year})</div>
+    <div class="dek">We compared BC with {n_schools - 1} selective private colleges to find what sets the colleges admitted students choose apart.</div>
+    <div class="byline"><b>Ellie El-Fishawy, Francesco Noble, Yennie Park, Madeleine Shimkus and Nolan Senecal</b>
     &nbsp;·&nbsp; Mentors: <b>Prof. Nam Wook Kim and Yuhan Jiang</b>
-    &nbsp;·&nbsp; Data science capstone &nbsp;·&nbsp; Data: College Scorecard, IPEDS</div>
+    &nbsp;·&nbsp; Data Science Capstone 2026</div>
     <div class="yieldbox">
       <div class="dots">{''.join('<span class="on"></span>' if i < round(bc_last) else '<span></span>' for i in range(100))}</div>
-      <div class="yieldtxt"><b>Yield</b> is the word we use for this all the way through: out of every 100 students a
-      college admits, how many enroll. In fall {last_year}, <b>{bc_last:.0f} of every 100</b> students BC admitted
-      enrolled.</div>
+      <div class="yieldtxt"><b>So what is yield?</b> Out of every 100 students a college admits, yield explains how many
+      eventually enroll. In fall {last_year}, <b>{bc_last:.0f} of every 100</b> admitted to BC enrolled.</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -230,13 +228,13 @@ st.markdown(
 c1, c2, c3 = st.columns(3)
 stat(c1, f"{bc_last:.0f}%", f"BC's yield in fall {last_year} ({people(bc_last)} admitted students enrolled)")
 stat(c2, f"{bc_first:.0f}% → {bc_last:.0f}%", f"BC's yield, fall {first_year} to fall {last_year}")
-stat(c3, f"{bc_forecast:.0f}%", f"our estimate for fall {next_year}")
+stat(c3, f"{bc_forecast:.0f}%", f"Our estimate for fall {next_year}")
 st.markdown(
-    f"""<div class="howto"><b>How to read this page.</b> Each part starts with the short answer, then the charts.
-    <span class="sw" style="background:{MAROON}"></span>Maroon is always BC,
-    <span class="sw" style="background:{OTHER}"></span>gray is the other colleges,
-    <span class="sw" style="background:{PICK}"></span>blue is a college you pick below, and
-    <span class="sw" style="background:{GOLD}"></span>gold is your own what-if. Hover over any point for details, and use
+    f"""<div class="howto"><b>How to read this page:</b>
+    <span class="sw" style="background:{MAROON}"></span>Maroon (BC),
+    <span class="sw" style="background:{OTHER}"></span>Gray (other colleges),
+    <span class="sw" style="background:{PICK}"></span>Blue (college selected from drop-down menu),
+    <span class="sw" style="background:{GOLD}"></span>Gold (what-if scenarios). Hover over any point for details, and use
     the camera icon on a chart to save it as an image.</div>""",
     unsafe_allow_html=True,
 )
@@ -254,11 +252,11 @@ a0, a1 = bc_f.iloc[0], bc_f.iloc[-1]
 y0, y1 = int(a0["fall"]), int(a1["fall"])
 ar0, ar1 = a0["number_admitted"] / a0["number_applied"] * 100, a1["number_admitted"] / a1["number_applied"] * 100
 part_header("Part 1", "part-what", "What changed",
-            f"BC got much harder to get into (it admitted {people(ar0)} applicants in {y0}, {people(ar1)} in {y1}), "
+            f"BC is far more competitive to get into (it admitted {people(ar0)} applicants in {y0}, {people(ar1)} in {y1}), "
             f"and much more of the students it admits now choose it.")
 
 # ---- 1. applications
-chapter(1, "apps", "More students apply, BC admits fewer, and the class stays the same size",
+chapter(1, "apps", "More students apply, BC admits fewer as yield rate increases",
         f"Applications grew from {a0['number_applied']:,.0f} to {a1['number_applied']:,.0f}. Acceptance letters fell "
         f"from {a0['number_admitted']:,.0f} to {a1['number_admitted']:,.0f}, yet the entering class stayed near "
         f"{a1['number_enrolled']:,.0f}. That only works because more admitted students now choose BC.")
@@ -352,7 +350,7 @@ if 2020 in set(bc["fall"]):
 fig.update_xaxes(range=[first_year - 0.5, last_year + 3.2], tickvals=list(range(first_year, last_year + 1, 2)))
 fig.update_yaxes(title=YIELD_AXIS, ticksuffix="%")
 show(fig, 420)
-takeaway("So what makes admitted students choose a college? That is Part 2.")
+takeaway("So what makes admitted students choose a college?")
 with st.expander(f"See where BC ranked among all {len(latest)} colleges in any year"):
     yr = st.select_slider("Entering class (fall)", options=sorted(data["fall"].unique()), value=last_year, key="rank_year")
     one = data[data["fall"] == yr].sort_values("target", ascending=False).reset_index(drop=True)
@@ -404,8 +402,8 @@ def fmt(var, x):
 
 bc_avg = cmp[cmp["UNITID"] == Y.BC_ID].iloc[0]
 chapter(3, "factors", f"The clearest sign of a high-yield college: its {top2[0]}",
-        f"We looked at eight things about each of the {n_schools} colleges. A longer bar means that factor does more to "
-        f"tell colleges that admitted students choose apart from ones they pass on. Next to each bar is where BC stands.")
+        f"We looked at eight university-specific factors about each of the {n_schools} schools. A longer bar means that factor does more to "
+        f"tell colleges that admitted students choose apart from ones they pass on. Next to each bar is how BC stacks up.")
 chart_title("What best separates high-yield colleges from the rest", f"averages over fall {T.MIN_YEAR}–{last_year}")
 strength = imp.clip(lower=0)
 i = strength.iloc[::-1]
